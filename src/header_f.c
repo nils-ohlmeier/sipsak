@@ -109,14 +109,19 @@ void cpy_vias(char *reply, char *dest){
 		   (middle_via=STRCASESTR(last_via, VIA_SHORT_STR))!=NULL )
 		last_via=middle_via+4;
 	last_via=strchr(last_via, '\n');
-	middle_via=strchr(dest, '\n')+1;
-	if (middle_via == NULL) {
+	middle_via=strchr(dest, '\n');
+	if (last_via == NULL || middle_via == NULL) {
 		fprintf(stderr, "error: failed to locate end of middle Via header\n");
 		exit_code(3, __PRETTY_FUNCTION__, "missing end of Via header in message");
 	}
+	middle_via++;
 	/* make a backup, insert the vias after the first line and append 
 	   backup
 	*/
+	if (strlen(dest) + (size_t)(last_via-first_via+1) >= BUFSIZE) {
+		fprintf(stderr, "error: Via headers of the received message are too long\n");
+		exit_code(3, __PRETTY_FUNCTION__, "Via headers too long");
+	}
 	backup=str_alloc(strlen(middle_via)+1);
 	strcpy(backup, middle_via);
 	strncpy(middle_via, first_via, (size_t)(last_via-first_via+1));
@@ -147,12 +152,22 @@ void cpy_to(char *reply, char *dest) {
 	else {
 		if (*src_to == '\n')
 			src_to++;
+		if (strchr(src_to, '\n') == NULL) {
+			if (verbose > 0)
+				fprintf(stderr, "warning: To in reply has no line end. "
+					"trying with original To\n");
+			return;
+		}
 		/* both To found, so copy it */
 		tmp=strchr(dst_to, '\n');
 		tmp++;
 		backup=str_alloc(strlen(tmp)+1);
 		strcpy(backup, tmp);
 		tmp=strchr(src_to, '\n');
+		if (strlen(dest) + (size_t)(tmp-src_to+1) >= BUFSIZE) {
+			fprintf(stderr, "error: To header of the reply is too long\n");
+			exit_code(3, __PRETTY_FUNCTION__, "To header too long");
+		}
 		strncpy(dst_to, src_to, (size_t)(tmp-src_to+1));
 		strcpy(dst_to+(tmp-src_to+1), backup);
 		free(backup);
@@ -232,6 +247,10 @@ void uri_replace(char *mes, char *uri)
 	foo++;
 	backup=str_alloc(strlen(foo)+1);
 	strncpy(backup, foo, strlen(foo));
+	if (strlen(mes) + strlen(uri) + SIP20_STR_LEN >= BUFSIZE) {
+		fprintf(stderr, "error: Contact URI of the redirect is too long\n");
+		exit_code(3, __PRETTY_FUNCTION__, "Contact URI too long");
+	}
 	foo=STRCASESTR(mes, "sip");
 	strncpy(foo, uri, strlen(uri));
 	strncpy(foo+strlen(uri), SIP20_STR, SIP20_STR_LEN);
@@ -312,6 +331,7 @@ int find_lr_parameter(char *rr_line) {
 void cpy_rr(char* src, char *dst, int route) {
 	char *rr, *cr, *cr2, *backup;
 	int len;
+	size_t need;
 
 	cr = strchr(dst, '\n');
 	if (cr == NULL) {
@@ -324,6 +344,17 @@ void cpy_rr(char* src, char *dst, int route) {
 		if (find_lr_parameter(rr) == 0) {
 			fprintf(stderr, "error: strict routing is not support yet\n");
 			exit_code(252, __PRETTY_FUNCTION__, "strict routing is not supported");
+		}
+		need = strlen(dst);
+		for (cr2 = rr; cr2 != NULL; cr2 = STRCASESTR(cr2 + 1, RR_STR)) {
+			char *eol = strchr(cr2, '\n');
+			if (eol == NULL)
+				break;
+			need += RR_STR_LEN + (size_t)(eol - cr2) + 1;
+		}
+		if (need >= BUFSIZE) {
+			fprintf(stderr, "error: Record-Route headers are too long\n");
+			exit_code(3, __PRETTY_FUNCTION__, "Record-Route headers too long");
 		}
 		backup=str_alloc(strlen(cr)+1);
 		strncpy(backup, cr, strlen(cr));
@@ -398,12 +429,20 @@ void warning_extract(char *message)
 		return;
 	}
 	end=strchr(warning, '"');
-	end--;
 	warning=strchr(warning, '3');
+	if (end == NULL || warning == NULL || strnlen(warning, 4) < 4) {
+		printf("?? ");
+		return;
+	}
+	end--;
 	warning+=4;
 	mid=strchr(warning, ':');
 	if (mid)
 		end=mid;
+	if (end < warning) {
+		printf("?? ");
+		return;
+	}
 	srvsize=end - warning + 1;
 	server=str_alloc((size_t)srvsize);
 	server=strncpy(server, warning, (size_t)(srvsize - 1));

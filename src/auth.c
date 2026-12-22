@@ -189,6 +189,15 @@ void insert_auth(char *message, char *authreq, char *username,
     }
 		uri=str_alloc((size_t)(end-begin+1));
 		strncpy(uri, begin, (size_t)(end-begin));
+		/* realm, opaque and nonce are copied from auth separately and may
+		   overlap, so each copy is at most strlen(auth) long; with usern,
+		   uri and less than 256 bytes of fixed text the header must fit */
+		if (strlen(message) + 3 * strlen(auth) + strlen(usern) + strlen(uri) + 256
+				>= BUFSIZE) {
+			fprintf(stderr, "%s\nerror: authentication header in the 40[17] "
+				"response above is too long\n", authreq);
+			exit_code(3, __PRETTY_FUNCTION__, "authentication header too long");
+		}
 
 		/* lets start with some basic stuff... username, uri and algorithm */
 		if (proxy_auth == 1) {
@@ -224,6 +233,10 @@ void insert_auth(char *message, char *authreq, char *username,
 			end=strchr(begin, ',');
 			if (!end)
 				end=strchr(begin, '\r');
+			if (!end) {
+				fprintf(stderr, "%s\nerror: missing ',' or CR after the realm value in the 40[17] response above\n", authreq);
+				exit_code(3, __PRETTY_FUNCTION__, "unterminated value in auth header");
+			}
 			strncpy(insert, begin, (size_t)(end-begin+1));
 			insert=insert+(end-begin+1);
 			if (*(insert-1) == '\r')
@@ -232,6 +245,10 @@ void insert_auth(char *message, char *authreq, char *username,
 			insert++;
 			begin+=REALM_STR_LEN+1;
 			end--;
+			if (end < begin) {
+				fprintf(stderr, "%s\nerror: malformed realm value in the 40[17] response above\n", authreq);
+				exit_code(3, __PRETTY_FUNCTION__, "malformed value in auth header");
+			}
 			realm=str_alloc((size_t)(end-begin+1));
 			strncpy(realm, begin, (size_t)(end-begin));
 		}
@@ -244,6 +261,10 @@ void insert_auth(char *message, char *authreq, char *username,
 			end=strchr(begin, ',');
 			if (!end) {
 				end=strchr(begin, '\r');
+			}
+			if (!end) {
+				fprintf(stderr, "%s\nerror: missing ',' or CR after the opaque value in the 40[17] response above\n", authreq);
+				exit_code(3, __PRETTY_FUNCTION__, "unterminated value in auth header");
 			}
 			strncpy(insert, begin, (size_t)(end-begin+1));
 			insert=insert+(end-begin+1);
@@ -266,6 +287,10 @@ void insert_auth(char *message, char *authreq, char *username,
 			end=strchr(begin, ',');
 			if (!end)
 				end=strchr(begin, '\r');
+			if (!end) {
+				fprintf(stderr, "%s\nerror: missing ',' or CR after the nonce value in the 40[17] response above\n", authreq);
+				exit_code(3, __PRETTY_FUNCTION__, "unterminated value in auth header");
+			}
 			strncpy(insert, begin, (size_t)(end-begin+1));
 			insert=insert+(end-begin+1);
 			if (*(insert-1) == '\r')
@@ -274,6 +299,10 @@ void insert_auth(char *message, char *authreq, char *username,
 			insert++;
 			begin+=NONCE_STR_LEN+1;
 			end--;
+			if (end < begin) {
+				fprintf(stderr, "%s\nerror: malformed nonce value in the 40[17] response above\n", authreq);
+				exit_code(3, __PRETTY_FUNCTION__, "malformed value in auth header");
+			}
 			nonce=str_alloc((size_t)(end-begin+1));
 			strncpy(nonce, begin, (size_t)(end-begin));
 		}
