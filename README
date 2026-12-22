@@ -47,6 +47,7 @@
 
    apt-get install check
    yum install check
+   zypper install check-devel
    brew install check
 
     USAGE
