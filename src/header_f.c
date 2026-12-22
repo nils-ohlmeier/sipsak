@@ -109,11 +109,12 @@ void cpy_vias(char *reply, char *dest){
 		   (middle_via=STRCASESTR(last_via, VIA_SHORT_STR))!=NULL )
 		last_via=middle_via+4;
 	last_via=strchr(last_via, '\n');
-	middle_via=strchr(dest, '\n')+1;
-	if (middle_via == NULL) {
+	middle_via=strchr(dest, '\n');
+	if (last_via == NULL || middle_via == NULL) {
 		fprintf(stderr, "error: failed to locate end of middle Via header\n");
 		exit_code(3, __PRETTY_FUNCTION__, "missing end of Via header in message");
 	}
+	middle_via++;
 	/* make a backup, insert the vias after the first line and append 
 	   backup
 	*/
@@ -147,6 +148,12 @@ void cpy_to(char *reply, char *dest) {
 	else {
 		if (*src_to == '\n')
 			src_to++;
+		if (strchr(src_to, '\n') == NULL) {
+			if (verbose > 0)
+				fprintf(stderr, "warning: To in reply has no line end. "
+					"trying with original To\n");
+			return;
+		}
 		/* both To found, so copy it */
 		tmp=strchr(dst_to, '\n');
 		tmp++;
@@ -398,12 +405,20 @@ void warning_extract(char *message)
 		return;
 	}
 	end=strchr(warning, '"');
-	end--;
 	warning=strchr(warning, '3');
+	if (end == NULL || warning == NULL || strnlen(warning, 4) < 4) {
+		printf("?? ");
+		return;
+	}
+	end--;
 	warning+=4;
 	mid=strchr(warning, ':');
 	if (mid)
 		end=mid;
+	if (end < warning) {
+		printf("?? ");
+		return;
+	}
 	srvsize=end - warning + 1;
 	server=str_alloc((size_t)srvsize);
 	server=strncpy(server, warning, (size_t)(srvsize - 1));
